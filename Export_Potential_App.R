@@ -391,13 +391,32 @@ ui <- fluidPage(
        p(class = "section-description",
          "Select a country from the dropdown to investigate UK export potential."),
        
-       selectInput(
-         "country",
-         "Select Market",
-         choices = sort(unique(Combined_Exports$Market)),
-         selected = "Australia"
-       ),
-       
+       fluidRow(
+         
+         column(
+           3,
+           sliderInput(
+             "country_year",
+             "Year",
+             min = min(Combined_Exports$Year),
+             max = max(Combined_Exports$Year),
+             value = max(Combined_Exports$Year),
+             step = 1,
+             sep = ""
+           )
+         ),
+         
+         column(
+           3,
+           selectInput(
+             "country",
+             "Select Market",
+             choices = sort(unique(Combined_Exports$Market)),
+             selected = "Australia"
+           )
+         )
+         ),
+
        plotOutput("top_hs2",width = "100%" ,height = "700px")
 
   ), #close Div
@@ -587,7 +606,7 @@ server <- function(input, output, session) {
     Combined_Exports %>%
       filter(
         Market == input$country,
-        Year == input$bloc_year  # or input$year
+        Year == input$country_year
       ) %>%
       group_by(HS2) %>%
       summarise(
