@@ -19,9 +19,7 @@ Exportp_2024 <- read_excel("UK Export potential - Fall 2024 (003).xlsx")%>%
 Exportp_2025 <- read_excel("UK Export potential - Fall 2025.xlsx")%>%
   mutate(Year = 2025)
 
-Combined_Exports <- rbind(Exportp_2024, Exportp_2025)
-
-Combined_Exports <- Combined_Exports %>%
+Combined_Exports <- rbind(Exportp_2024, Exportp_2025) %>%
   mutate(HS2 = substr(`Product group code`, 1, 2),
          HS4 = if_else(!str_detect(substr(`Product group code`, 1, 4), "X"),
                        substr(`Product group code`, 1, 4),
@@ -31,6 +29,7 @@ Combined_Exports <- Combined_Exports %>%
            substr(`Product group code`, 1, 6),
            NA_character_)
          )%>%
+  mutate(HS6 = if_else(nchar(HS6) == 6,HS6,NA_character_))%>%
   rename(Export_potential = `Export potential ($ thousand)`,
          Static_export_potential = `Static export potential ($ thousand)`,
          Dynamic_export_potential = `Dynamic export potential ($ thousand)`,
@@ -39,7 +38,8 @@ Combined_Exports <- Combined_Exports %>%
          Dynamic_untapped_potential = `Dynamic untapped potential ($ thousand)`,
          Actual_exports = `Actual exports ($ thousand)`)%>%
   mutate(across(7:13, ~ . / 1000))%>%
-  mutate(Ratio = Untapped_potential/Export_potential)
+  mutate(Ratio = Untapped_potential/Export_potential)%>%
+  filter(HS2 <= 23)
 
 ######### Exchange Rates and Trade Blocs #############
 
@@ -327,16 +327,16 @@ ui <- fluidPage(
     
     p(
       class = "hero-subtitle",
-      "The aim of this dashboard is to monitor the impact of increasing imports from Australia and New Zealand on UK beef production and prices. "
+      "The aim of this dashboard is show UK Export Potential of agrifood products."
     )
   ),
   
   div( ### Title and description ####
        class = "analysis-card",
        h2(class = "section-title",
-          "Map of Export potential"),
+          "UK Export potential"),
        p(class = "section-description",
-         "Insert descriptive text"),
+         "The Map shows the UK export potential based on regional sub-group."),
          
        div(
          style = "width: 300px; margin-bottom: 15px;",
@@ -382,7 +382,71 @@ ui <- fluidPage(
            )
          )
        )
-       ) #close div
+       ), #close div
+  
+  div( ### Title and description ####
+       class = "analysis-card",
+       h2(class = "section-title",
+          "Export potential breakdown by country"),
+       p(class = "section-description",
+         "Select a country from the dropdown to investigate UK export potential."),
+       
+       selectInput(
+         "country",
+         "Select Market",
+         choices = sort(unique(Combined_Exports$Market)),
+         selected = "Australia"
+       ),
+       
+       plotOutput("top_hs2",width = "100%" ,height = "700px")
+
+  ), #close Div
+  
+  div( ### Title and description ####
+       class = "analysis-card",
+       h2(class = "section-title",
+          "Product Code Search"),
+       p(class = "section-description",
+         "Select a HS2, HS4 or HS6 code "),
+       
+       fluidRow(
+         
+         column(
+           3,
+           sliderInput(
+             "product_year",
+             "Year",
+             min = min(Combined_Exports$Year),
+             max = max(Combined_Exports$Year),
+             value = max(Combined_Exports$Year),
+             step = 1,
+             sep = ""
+           )
+         ),
+         
+         column(
+           3,
+           selectInput(
+             "product_level",
+             "Product Classification",
+             choices = c("HS2", "HS4", "HS6"),
+             selected = "HS2"
+           )
+         ),
+         
+         column(
+           6,
+           uiOutput("product_code_ui")
+         )
+       ),
+       
+       plotOutput(
+         "product_country_chart",
+         height = "600px"
+       )
+
+       
+  ) #close Div
   
 ) #close UI
 
@@ -513,6 +577,136 @@ server <- function(input, output, session) {
           legend.position = "none",
           axis.text.x = element_text(angle = 45, hjust = 1)
         )
+    
+  })
+  
+  #################### By Country #########################
+  
+  country_data <- reactive({
+    
+    Combined_Exports %>%
+      filter(
+        Market == input$country,
+        Year == input$bloc_year  # or input$year
+      ) %>%
+      group_by(HS2) %>%
+      summarise(
+        Export_Potential = sum(Export_potential, na.rm = TRUE),
+        .groups = "drop"
+      ) %>%
+      slice_max(
+        Export_Potential,
+        n = 10
+      ) %>%
+      arrange(Export_Potential)
+    
+  })
+  
+  output$top_hs2 <- renderPlot({
+    
+    ggplot(
+      country_data(),
+      aes(
+        x = Export_Potential,
+        y = reorder(HS2, Export_Potential)
+      )
+    ) +
+      geom_col(fill = "#12436D") +
+      scale_x_continuous(labels = comma) +
+      labs(
+        title = paste(
+          "Top 10 HS2 Export Opportunities -",
+          input$country
+        ),
+        x = "Export Potential (£m)",
+        y = "HS2 Code"
+      ) +
+      theme_minimal()
+    
+  })
+  
+  ################## Product Code Search ######################
+  
+  output$product_code_ui <- renderUI({
+    
+    codes <- Combined_Exports %>%
+      filter(!is.na(.data[[input$product_level]])) %>%
+      pull(.data[[input$product_level]]) %>%
+      unique() %>%
+      sort()
+    
+    selectInput(
+      "product_code",
+      "Product Code",
+      choices = codes,
+      selected = codes[1]
+    )
+    
+  })
+  
+  product_country_data <- reactive({
+    
+    req(input$product_code)
+    
+    Combined_Exports %>%
+      filter(
+        Year == input$product_year,
+        .data[[input$product_level]] == input$product_code
+      ) %>%
+      group_by(Market) %>%
+      summarise(
+        Export_Potential = sum(Export_potential, na.rm = TRUE),
+        .groups = "drop"
+      ) %>%
+      slice_max(
+        Export_Potential,
+        n = 10
+      ) %>%
+      arrange(Export_Potential)
+    
+  })
+  
+  output$product_country_chart <- renderPlot({
+    
+    ggplot(
+      product_country_data(),
+      aes(
+        x = Export_Potential,
+        y = reorder(Market, Export_Potential)
+      )
+    ) +
+      
+      geom_col(
+        fill = "#12436D",
+        width = 0.8
+      ) +
+      
+      scale_x_continuous(
+        labels = scales::comma
+      ) +
+      
+      labs(
+        title = paste(
+          "Top 10 Markets for",
+          input$product_code
+        ),
+        subtitle = paste(
+          input$product_level,
+          "-",
+          input$product_year
+        ),
+        x = "Export Potential (£m)",
+        y = NULL
+      ) +
+      
+      theme_minimal() +
+      
+      theme(
+        plot.title = element_text(
+          face = "bold",
+          size = 16
+        )
+      )
     
   })
   
