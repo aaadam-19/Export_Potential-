@@ -359,6 +359,10 @@ ui <- fluidPage(
        tabItem(
          tabName = "trading_blocs",
          
+         p(style = "font-size: 16px;",
+           "Most the UK's agrifood export potential can be found in the EU."),
+         br(),
+         
          fluidRow(
            box(
              width = 3,
@@ -378,7 +382,7 @@ ui <- fluidPage(
          fluidRow(
            box(
              width = 12,
-             plotOutput("bloc_chart", height = "600px")
+             plotlyOutput("bloc_chart", height = "400px")
            )
          )
        )
@@ -417,7 +421,12 @@ ui <- fluidPage(
          )
          ),
 
-       plotOutput("top_hs2",width = "100%" ,height = "700px")
+       plotlyOutput("top_hs2",width = "100%" ,height = "500px"),
+       
+       downloadButton(
+         "download_hs2",
+         "Download CSV"
+       )
 
   ), #close Div
   
@@ -459,9 +468,14 @@ ui <- fluidPage(
          )
        ),
        
-       plotOutput(
+       plotlyOutput(
          "product_country_chart",
-         height = "600px"
+         height = "500px"
+       ),
+       
+       downloadButton(
+         "download_product_country",
+         "Download CSV"
        )
 
        
@@ -577,25 +591,46 @@ server <- function(input, output, session) {
   )
   
   
-  output$bloc_chart <- renderPlot({
+  output$bloc_chart <- renderPlotly({
     
-    ggplot(bloc_data(),
-           aes(x = reorder(Trading_Bloc, -Value),
-               y = Value,
-               fill = Trading_Bloc))+
-      geom_col(width = 0.8) +
-      scale_fill_manual(values = group_colors)+
-      scale_y_continuous(labels = scales::comma) +
-      labs(
-        x = NULL,
-        y = "Export Potential ($m)",
-        fill = "Trading Bloc"
-      ) +
-      theme_minimal()+
-        theme(
-          legend.position = "none",
-          axis.text.x = element_text(angle = 45, hjust = 1)
-        )
+    plot_data <- bloc_data() %>%
+      arrange(desc(Value))
+    
+    plot_ly(
+      data = plot_data,
+      x = ~Value,
+      y = ~reorder(Trading_Bloc, Value),
+      type = "bar",
+      orientation = "h",
+      color = ~Trading_Bloc,
+      colors = group_colors,
+      hovertemplate = paste(
+        "<b>%{y}</b><br>",
+        "Export Potential: $%{x:,.0f}m",
+        "<extra></extra>"
+      )
+    ) %>%
+      layout(
+        title = list(
+          text = "UK Agrifood Export Potential by Trading Bloc"
+        ),
+        xaxis = list(
+          title = "Export Potential ($m)",
+          separatethousands = TRUE
+        ),
+        yaxis = list(
+          title = ""
+        ),
+        showlegend = FALSE,
+        margin = list(
+          l = 100,
+          r = 20,
+          t = 50,
+          b = 50
+        ),
+        plot_bgcolor = "white",
+        paper_bgcolor = "white"
+      )
     
   })
   
@@ -613,37 +648,75 @@ server <- function(input, output, session) {
         Export_Potential = sum(Export_potential, na.rm = TRUE),
         .groups = "drop"
       ) %>%
-      slice_max(
-        Export_Potential,
-        n = 10
-      ) %>%
-      arrange(Export_Potential)
+      arrange(desc(Export_Potential))
     
   })
   
-  output$top_hs2 <- renderPlot({
+  output$top_hs2 <- renderPlotly({
     
-    ggplot(
-      country_data(),
-      aes(
-        x = Export_Potential,
-        y = reorder(HS2, Export_Potential)
+    plot_data <- country_data()
+    
+    plot_ly(
+      data = plot_data,
+      type = "treemap",
+      labels = ~HS2,
+      values = ~Export_Potential,
+      parents = "",
+      texttemplate = paste(
+        "<b>%{label}</b><br>",
+        "$%{value:.1f}m<br>",
+        "%{percentRoot:.1%}"),
+      marker = list(
+        colors = ~Export_Potential,
+        colorscale = list(
+          c(0, "#D8E6F3"),
+          c(1, "#12436D")
+        )
+      ),
+      hovertemplate = paste(
+        "<b>HS2 Code:</b> %{label}<br>",
+        "<b>Export Potential:</b> $%{value:,.0f}m<br>",
+        "<b>Share:</b> %{percentRoot:.1%}",
+        "<extra></extra>"
       )
-    ) +
-      geom_col(fill = "#12436D") +
-      scale_x_continuous(labels = comma) +
-      labs(
+    ) %>%
+      layout(
         title = paste(
-          "Top 10 HS2 Export Opportunities -",
+          "HS2 Export Opportunities -",
           input$country
         ),
-        x = "Export Potential (£m)",
-        y = "HS2 Code"
-      ) +
-      theme_minimal()
+        margin = list(
+          l = 20,
+          r = 20,
+          t = 60,
+          b = 20
+        ),
+        paper_bgcolor = "white"
+      )
     
   })
-  
+
+  output$download_hs2 <- downloadHandler(
+    
+    filename = function() {
+      paste0(
+        "top_hs2_",
+        input$country,
+        ".csv"
+      )
+    },
+    
+    content = function(file) {
+      
+      write.csv(
+        country_data(),
+        file,
+        row.names = FALSE
+      )
+      
+    }
+    
+  )
   ################## Product Code Search ######################
   
   output$product_code_ui <- renderUI({
@@ -685,49 +758,79 @@ server <- function(input, output, session) {
     
   })
   
-  output$product_country_chart <- renderPlot({
+  output$product_country_chart <- renderPlotly({
     
-    ggplot(
-      product_country_data(),
-      aes(
-        x = Export_Potential,
-        y = reorder(Market, Export_Potential)
+    plot_data <- product_country_data()
+    
+    plot_ly(
+      data = plot_data,
+      x = ~Export_Potential,
+      y = ~reorder(Market, Export_Potential),
+      type = "bar",
+      orientation = "h",
+      marker = list(
+        color = "#12436D"
+      ),
+      hovertemplate = paste(
+        "<b>Market:</b> %{y}<br>",
+        "<b>Export Potential:</b> $%{x:,.0f}m",
+        "<extra></extra>"
       )
-    ) +
-      
-      geom_col(
-        fill = "#12436D",
-        width = 0.8
-      ) +
-      
-      scale_x_continuous(
-        labels = scales::comma
-      ) +
-      
-      labs(
-        title = paste(
-          "Top 10 Markets for",
-          input$product_code
+    ) %>%
+      layout(
+        title = list(
+          text = paste0(
+            "Top 10 Markets for ", input$product_code,
+            "<br><sup>",
+            input$product_level, " - ", input$product_year,
+            "</sup>"
+          )
         ),
-        subtitle = paste(
-          input$product_level,
-          "-",
-          input$product_year
+        xaxis = list(
+          title = "Export Potential ($m)",
+          separatethousands = TRUE
         ),
-        x = "Export Potential (£m)",
-        y = NULL
-      ) +
-      
-      theme_minimal() +
-      
-      theme(
-        plot.title = element_text(
-          face = "bold",
-          size = 16
-        )
+        yaxis = list(
+          title = "",
+          automargin = TRUE
+        ),
+        margin = list(
+          l = 120,
+          r = 20,
+          t = 80,
+          b = 50
+        ),
+        plot_bgcolor = "white",
+        paper_bgcolor = "white",
+        showlegend = FALSE
       )
     
   })
+  
+  output$download_product_country <- downloadHandler(
+    
+    filename = function() {
+      paste0(
+        "top_markets_",
+        input$product_code,
+        "_",
+        input$product_year,
+        ".csv"
+      )
+    },
+    
+    content = function(file) {
+      
+      write.csv(
+        product_country_data(),
+        file,
+        row.names = FALSE
+      )
+      
+    }
+    
+  )
+  
   
   
 }
