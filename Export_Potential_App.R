@@ -38,7 +38,6 @@ Combined_Exports <- rbind(Exportp_2024, Exportp_2025) %>%
          Dynamic_untapped_potential = `Dynamic untapped potential ($ thousand)`,
          Actual_exports = `Actual exports ($ thousand)`)%>%
   mutate(across(7:13, ~ . / 1000))%>%
-  mutate(Ratio = Untapped_potential/Export_potential)%>%
   filter(HS2 <= 23)
 
 ######### Exchange Rates and Trade Blocs #############
@@ -338,18 +337,37 @@ ui <- fluidPage(
        p(class = "section-description",
          "The Map shows the UK export potential based on regional sub-group."),
          
-       div(
-         style = "width: 300px; margin-bottom: 15px;",
-         
-         sliderInput(
-           "year",
-           "Year",
-           min = 2024,
-           max = 2025,
-           value = 2025,
-           step = 1,
-           sep = ""
-         )
+       div(style = "width: 300px; margin-bottom: 15px;",
+           
+           fluidRow(
+             column(
+               12,
+               sliderInput(
+                 "year",
+                 "Year",
+                 min = 2024,
+                 max = 2025,
+                 value = 2025,
+                 step = 1,
+                 sep = ""
+               )
+             ),
+             
+             column(
+               12,
+               radioButtons(
+                 inputId = "currency",
+                 label = "Select Currency:",
+                 choices = c(
+                   "USD ($)" = "USD",
+                   "GBP (£)" = "GBP"
+                 ),
+                 selected = "USD",
+                 inline = TRUE
+               )
+             )
+           )#close fluid
+ 
        ),
            
        leafletOutput("export_map" ,width = "100%" ,height = "700px"),
@@ -479,6 +497,47 @@ ui <- fluidPage(
        )
 
        
+  ), #close Div
+  
+  div( ### Title and description ####
+       class = "analysis-card",
+       h2(class = "section-title",
+          "Export Ratios"),
+       p(class = "section-description",
+         "Select ratios of export potential by country etc "),
+       
+       fluidRow(
+         
+         column(
+           3,
+           selectInput(
+             inputId = "potential_measure",
+             label = "Select Export Potential Measure:",
+             choices = c(
+               "Total Export Potential" = "Export_potential",
+               "Static Export Potential" = "Static_export_potential",
+               "Dynamic Export Potential" = "Dynamic_export_potential"
+             ),
+             selected = "ratio_total"
+           )
+         ),
+         
+         column(
+           3,
+           sliderInput(
+             "ratio_year",
+             "Year",
+             min = min(Combined_Exports$Year),
+             max = max(Combined_Exports$Year),
+             value = max(Combined_Exports$Year),
+             step = 1,
+             sep = ""
+           )
+         )
+       ),#clode fluid row
+       
+       plotlyOutput("ratio_scatter",height = "600px")
+       
   ) #close Div
   
 ) #close UI
@@ -488,8 +547,26 @@ server <- function(input, output, session) {
   ############ MAP TAP ####################
   
   map_filtered <- reactive({
+    
+    req(input$year, input$currency)
+    
+    exchange_rate <- case_when(
+      as.character(input$year) == "2024" ~ USD_2024,
+      as.character(input$year) == "2025" ~ USD_2025,
+      TRUE ~ 1
+    )
+    
     Map_data %>%
-      filter(Year == input$year)
+      filter(Year == input$year) %>%
+      mutate(
+        export_potential = if (input$currency == "GBP") {
+          export_potential / exchange_rate
+        } else {
+          export_potential
+        }
+      )
+    
+    
   })
   
   map_data <- reactive({
@@ -517,12 +594,13 @@ server <- function(input, output, session) {
     
     df <- map_data()
     
+    currency_symbol <- if (input$currency == "GBP") "£" else "$"
+    
     pal <- colorNumeric(
       palette = "YlOrRd",
       domain = log10(df$export_potential + 1),
       na.color = "#F0F0F0"
     )
-    
     
     leafletProxy("export_map", data = df) %>%
       clearShapes() %>%
@@ -534,7 +612,7 @@ server <- function(input, output, session) {
         weight = 1,
         popup = ~paste0(
           "<b>", DBT_Region, "</b><br>",
-          "Export Potential: $",
+          "Export Potential: ", currency_symbol,
           scales::comma(round(export_potential)),
           " million"
         )
@@ -542,8 +620,8 @@ server <- function(input, output, session) {
       addLegend(
         position = "bottomright",
         pal = pal,
-        values = ~export_potential,
-        title = "Export Potential ($m)"
+        values = ~log10(export_potential + 1),
+        title = paste0("Export Potential (", currency_symbol, "m)")
       )
     
   })
@@ -831,7 +909,78 @@ server <- function(input, output, session) {
     
   )
   
+  ############### Ratios ##################
   
+  Ratio_data <- reactive({
+    
+    req(input$potential_measure)
+    req(input$ratio_year)
+    
+    Combined_Exports %>%
+      filter(Year == input$ratio_year) %>%
+      group_by(Market,HS2) %>%
+      summarise(
+        Actual_total = sum(Actual_exports, na.rm = TRUE),
+        Potential_total = sum(
+          .data[[input$potential_measure]],
+          na.rm = TRUE
+        ),
+        .groups = "drop")%>%
+      group_by(Market) %>%
+      summarise(
+        Actual_total = sum(Actual_total),
+        Potential_total = sum(Potential_total),
+        .groups = "drop"
+      ) %>%
+      mutate(
+        Ratio_total = 100 * Actual_total /
+          na_if(Potential_total, 0)
+      )
+    
+  })
+  
+  output$ratio_scatter <- renderPlotly({
+    
+    measure_label <- switch(
+      input$potential_measure,
+      "Export_potential" = "Total Export Potential",
+      "Static_export_potential" = "Static Export Potential",
+      "Dynamic_export_potential" = "Dynamic Export Potential"
+    )
+    
+    plot_ly(
+      data = Ratio_data(),
+      x = ~Potential_total,
+      y = ~Ratio_total,
+      type = "scatter",
+      mode = "markers",
+      text = ~paste0(
+        "Country: ", Market,
+        "<br>", measure_label, ": $", round(Potential_total, 1),
+        "<br>Actual Exports: $", round(Actual_total, 1),
+        "<br>Ratio: ", round(Ratio_total, 1), "%"
+      ),
+      hoverinfo = "text",
+      marker = list(
+        size = 10,
+        color = "#12436D",
+        opacity = 0.7
+      )
+    ) %>%
+      layout(
+        title = paste("UK Agrifood", measure_label, "by Country"),
+        xaxis = list(
+          title = paste0(measure_label, " ($ thousand)"),
+          tickformat = ","
+        ),
+        yaxis = list(
+          title = paste0("Actual Exports / ", measure_label, " (%)"),
+          ticksuffix = "%"
+        ),
+        margin = list(t = 50, l = 80, r = 20, b = 70)
+      )
+    
+  })
   
 }
 
