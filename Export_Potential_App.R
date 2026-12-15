@@ -574,12 +574,6 @@ ui <- fluidPage(
          )
          
        ),
-       
-       plotlyOutput(
-         "product_country_chart",
-         height = "500px"
-       ),
-       
        downloadButton(
          "download_product_country",
          "Download CSV"
