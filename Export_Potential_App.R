@@ -11,6 +11,7 @@ library(rnaturalearth)
 library(rnaturalearthdata)
 library(scales)
 library(stringr)
+library(DT)
 
 
 Exportp_2024 <- read_excel("UK Export potential - Fall 2024 (003).xlsx")%>%
@@ -362,7 +363,7 @@ ui <- fluidPage(
                    "USD ($)" = "USD",
                    "GBP (£)" = "GBP"
                  ),
-                 selected = "USD",
+                 selected = "GBP",
                  inline = TRUE
                )
              )
@@ -400,7 +401,7 @@ ui <- fluidPage(
                  "USD ($)" = "USD",
                  "GBP (£)" = "GBP"
                ),
-               selected = "USD",
+               selected = "GBP",
                inline = TRUE
              )
            )
@@ -455,7 +456,7 @@ ui <- fluidPage(
                "USD ($)" = "USD",
                "GBP (£)" = "GBP"
              ),
-             selected = "USD",
+             selected = "GBP",
              inline = TRUE
            )
          )
@@ -520,6 +521,58 @@ ui <- fluidPage(
              inline = TRUE
            )
          )
+       ),
+       
+       fluidRow(
+         
+         column(
+           3,
+           
+           selectInput(
+             "pivot_rows",
+             "Group Rows By",
+             choices = c("Market", "HS2", "HS4", "HS6", "Year"),
+             selected = "Market",
+             multiple = TRUE
+           ),
+           
+           selectInput(
+             "pivot_columns",
+             "Pivot Columns By",
+             choices = c("None", "Market", "HS2", "HS4", "HS6", "Year"),
+             selected = "None"
+           ),
+           
+           selectInput(
+             "pivot_measure",
+             "Value",
+             choices = c(
+               "Export Potential" = "Export_potential"
+             )
+           ),
+           
+           selectInput(
+             "pivot_calculation",
+             "Calculation",
+             choices = c(
+               "Sum" = "sum",
+               "Average" = "mean"
+             )
+           ),
+           
+           downloadButton(
+             "download_pivot",
+             "Download CSV"
+           )
+         ),
+         
+         column(
+           9,
+           
+           DTOutput("product_pivot_table")
+           
+         )
+         
        ),
        
        plotlyOutput(
@@ -864,100 +917,118 @@ server <- function(input, output, session) {
     
   })
   
-  product_country_data <- reactive({
+  pivot_data <- reactive({
     
-    req(input$product_code)
+    req(input$pivot_rows)
+    req(input$product_year)
+    req(input$product_currency)
     
-    Combined_Exports %>%
+    data <- Combined_Exports %>%
+      
       filter(
-        Year == input$product_year,
-        .data[[input$product_level]] == input$product_code
+        Year == input$product_year
       ) %>%
-      mutate(Value = case_when(
-        input$product_currency == "GBP" & Year == 2024 ~ Export_potential / USD_2024,
-        input$product_currency == "GBP" & Year == 2025 ~ Export_potential / USD_2025,
-        TRUE ~ Export_potential
-      )) %>%
-      group_by(Market) %>%
-      summarise(
-        Export_Potential = sum(Value, na.rm = TRUE),
-        .groups = "drop"
-      ) %>%
-      slice_max(
-        Export_Potential,
-        n = 10
-      ) %>%
-      arrange(Export_Potential)
+      
+      mutate(
+        Value = case_when(
+          input$product_currency == "GBP" & Year == 2024 ~
+            Export_potential / USD_2024,
+          
+          input$product_currency == "GBP" & Year == 2025 ~
+            Export_potential / USD_2025,
+          
+          TRUE ~ Export_potential
+        )
+      )
+    
+    # Determine grouping variables
+    rows <- input$pivot_rows
+    
+    columns <- if (input$pivot_columns == "None") {
+      character(0)
+    } else {
+      input$pivot_columns
+    }
+    
+    groups <- unique(c(rows, columns))
+    
+    # Aggregate
+    if (input$pivot_calculation == "sum") {
+      
+      data <- data %>%
+        group_by(across(all_of(groups))) %>%
+        summarise(
+          Export_Potential = sum(Value, na.rm = TRUE),
+          .groups = "drop"
+        )
+      
+    } else {
+      
+      data <- data %>%
+        group_by(across(all_of(groups))) %>%
+        summarise(
+          Export_Potential = mean(Value, na.rm = TRUE),
+          .groups = "drop"
+        )
+      
+    }
+    
+    # Pivot into columns if selected
+    if (length(columns) > 0) {
+      
+      data <- data %>%
+        pivot_wider(
+          names_from = all_of(columns),
+          values_from = Export_Potential,
+          values_fill = 0
+        )
+      
+    }
+    
+    data
     
   })
   
-  output$product_country_chart <- renderPlotly({
+  output$product_pivot_table <- renderDT({
     
-    plot_data <- product_country_data()
-    
-    currency_symbol <- if (input$product_currency == "GBP") "£" else "$"
-    
-    plot_ly(
-      data = plot_data,
-      x = ~Export_Potential,
-      y = ~reorder(Market, Export_Potential),
-      type = "bar",
-      orientation = "h",
-      marker = list(
-        color = "#12436D"
+    datatable(
+      pivot_data(),
+      
+      extensions = "Buttons",
+      
+      options = list(
+        pageLength = 15,
+        scrollX = TRUE,
+        dom = "Bfrtip",
+        buttons = c("copy", "csv", "excel")
       ),
-      hovertemplate = paste(
-        "<b>Market:</b> %{y}<br>",
-        "<b>Export Potential:</b>",currency_symbol, "%{x:,.0f}m",
-        "<extra></extra>"
-      )
-    ) %>%
-      layout(
-        title = list(
-          text = paste0(
-            "Top 10 Markets for ", input$product_code,
-            "<br><sup>",
-            input$product_level, " - ", input$product_year,
-            "</sup>"
-          )
-        ),
-        xaxis = list(
-          title = paste0("Export Potential (", currency_symbol, "m)"),
-          separatethousands = TRUE
-        ),
-        yaxis = list(
-          title = "",
-          automargin = TRUE
-        ),
-        margin = list(
-          l = 120,
-          r = 20,
-          t = 80,
-          b = 50
-        ),
-        plot_bgcolor = "white",
-        paper_bgcolor = "white",
-        showlegend = FALSE
-      )
+      
+      rownames = FALSE,
+      
+      filter = "top"
+      
+    )
     
   })
   
-  output$download_product_country <- downloadHandler(
+  output$download_pivot <- downloadHandler(
     
     filename = function() {
+      
       paste0(
-        "top_markets_",
-        input$product_code,
-        "_",
+        "export_potential_pivot_",
         input$product_year,
+        "_",
+        input$product_currency,
         ".csv"
       )
+      
     },
     
     content = function(file) {
       
       write.csv(
-        product_country_data(),
+        pivot_data(),
         file,
         row.names = FALSE
       )
