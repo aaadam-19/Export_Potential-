@@ -384,7 +384,6 @@ ui <- fluidPage(
          fluidRow(
            box(
              width = 3,
-             
              sliderInput(
                "bloc_year",
                "Year",
@@ -393,6 +392,16 @@ ui <- fluidPage(
                value = max(Combined_Exports$Year),
                step = 1,
                sep = ""
+             ),
+             radioButtons(
+               inputId = "Bloc_currency",
+               label = "Select Currency:",
+               choices = c(
+                 "USD ($)" = "USD",
+                 "GBP (£)" = "GBP"
+               ),
+               selected = "USD",
+               inline = TRUE
              )
            )
          ),
@@ -435,6 +444,19 @@ ui <- fluidPage(
              "Select Market",
              choices = sort(unique(Combined_Exports$Market)),
              selected = "Australia"
+           )
+         ),
+         column(
+           3,
+           radioButtons(
+             inputId = "country_currency",
+             label = "Select Currency:",
+             choices = c(
+               "USD ($)" = "USD",
+               "GBP (£)" = "GBP"
+             ),
+             selected = "USD",
+             inline = TRUE
            )
          )
          ),
@@ -481,8 +503,22 @@ ui <- fluidPage(
          ),
          
          column(
-           6,
+           3,
            uiOutput("product_code_ui")
+         ),
+         
+         column(
+           3,
+           radioButtons(
+             inputId = "product_currency",
+             label = "Select Currency:",
+             choices = c(
+               "USD ($)" = "USD",
+               "GBP (£)" = "GBP"
+             ),
+             selected = "USD",
+             inline = TRUE
+           )
          )
        ),
        
@@ -646,9 +682,13 @@ server <- function(input, output, session) {
         )
       ) %>%
       filter(Year == input$bloc_year) %>%
+      mutate(Value = case_when(
+          input$Bloc_currency == "GBP" & Year == 2024 ~ Export_potential / USD_2024,
+          input$Bloc_currency == "GBP" & Year == 2025 ~ Export_potential / USD_2025,
+          TRUE ~ Export_potential)) %>%
       group_by(Trading_Bloc) %>%
       summarise(
-        Value = sum(Export_potential, na.rm = TRUE),
+        Value = sum(Value, na.rm = TRUE),
         .groups = "drop"
       )%>%
       arrange(desc(Value))
@@ -674,6 +714,8 @@ server <- function(input, output, session) {
     plot_data <- bloc_data() %>%
       arrange(desc(Value))
     
+    currency_symbol <- if (input$Bloc_currency == "GBP") "£" else "$"
+    
     plot_ly(
       data = plot_data,
       x = ~Value,
@@ -684,7 +726,7 @@ server <- function(input, output, session) {
       colors = group_colors,
       hovertemplate = paste(
         "<b>%{y}</b><br>",
-        "Export Potential: $%{x:,.0f}m",
+        "Export Potential: ", currency_symbol,"%{x:,.0f}m",
         "<extra></extra>"
       )
     ) %>%
@@ -693,7 +735,7 @@ server <- function(input, output, session) {
           text = "UK Agrifood Export Potential by Trading Bloc"
         ),
         xaxis = list(
-          title = "Export Potential ($m)",
+          title = paste0("Export Potential (", currency_symbol, "m)"),
           separatethousands = TRUE
         ),
         yaxis = list(
@@ -721,9 +763,14 @@ server <- function(input, output, session) {
         Market == input$country,
         Year == input$country_year
       ) %>%
+      mutate(Value = case_when(
+          input$country_currency == "GBP" & Year == 2024 ~ Export_potential / USD_2024,
+          input$country_currency == "GBP" & Year == 2025 ~ Export_potential / USD_2025,
+          TRUE ~ Export_potential
+        )) %>%
       group_by(HS2) %>%
       summarise(
-        Export_Potential = sum(Export_potential, na.rm = TRUE),
+        Export_Potential = sum(Value, na.rm = TRUE),
         .groups = "drop"
       ) %>%
       arrange(desc(Export_Potential))
@@ -734,15 +781,17 @@ server <- function(input, output, session) {
     
     plot_data <- country_data()
     
+    currency_symbol <- if (input$country_currency == "GBP") "£" else "$"
+    
     plot_ly(
       data = plot_data,
       type = "treemap",
       labels = ~HS2,
       values = ~Export_Potential,
       parents = "",
-      texttemplate = paste(
+      texttemplate = paste0(
         "<b>%{label}</b><br>",
-        "$%{value:.1f}m<br>",
+        currency_symbol,"%{value:.1f}m<br>",
         "%{percentRoot:.1%}"),
       marker = list(
         colors = ~Export_Potential,
@@ -751,9 +800,10 @@ server <- function(input, output, session) {
           c(1, "#12436D")
         )
       ),
-      hovertemplate = paste(
+      hovertemplate = paste0(
         "<b>HS2 Code:</b> %{label}<br>",
-        "<b>Export Potential:</b> $%{value:,.0f}m<br>",
+        "<b>Export Potential:</b> ",
+        currency_symbol,"%{value:,.0f}m<br>",
         "<b>Share:</b> %{percentRoot:.1%}",
         "<extra></extra>"
       )
@@ -823,9 +873,14 @@ server <- function(input, output, session) {
         Year == input$product_year,
         .data[[input$product_level]] == input$product_code
       ) %>%
+      mutate(Value = case_when(
+        input$product_currency == "GBP" & Year == 2024 ~ Export_potential / USD_2024,
+        input$product_currency == "GBP" & Year == 2025 ~ Export_potential / USD_2025,
+        TRUE ~ Export_potential
+      )) %>%
       group_by(Market) %>%
       summarise(
-        Export_Potential = sum(Export_potential, na.rm = TRUE),
+        Export_Potential = sum(Value, na.rm = TRUE),
         .groups = "drop"
       ) %>%
       slice_max(
@@ -840,6 +895,8 @@ server <- function(input, output, session) {
     
     plot_data <- product_country_data()
     
+    currency_symbol <- if (input$product_currency == "GBP") "£" else "$"
+    
     plot_ly(
       data = plot_data,
       x = ~Export_Potential,
@@ -851,7 +908,7 @@ server <- function(input, output, session) {
       ),
       hovertemplate = paste(
         "<b>Market:</b> %{y}<br>",
-        "<b>Export Potential:</b> $%{x:,.0f}m",
+        "<b>Export Potential:</b>",currency_symbol, "%{x:,.0f}m",
         "<extra></extra>"
       )
     ) %>%
@@ -865,7 +922,7 @@ server <- function(input, output, session) {
           )
         ),
         xaxis = list(
-          title = "Export Potential ($m)",
+          title = paste0("Export Potential (", currency_symbol, "m)"),
           separatethousands = TRUE
         ),
         yaxis = list(

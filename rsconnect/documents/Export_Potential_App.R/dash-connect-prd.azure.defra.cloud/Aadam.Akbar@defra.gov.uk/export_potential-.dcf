@@ -1,0 +1,12 @@
+name: export_potential-
+title: Export_Potential-
+username: Aadam.Akbar@defra.gov.uk
+account: Aadam.Akbar@defra.gov.uk
+server: dash-connect-prd.azure.defra.cloud
+hostUrl: https://dash-connect-prd.azure.defra.cloud/__api__
+appId: 2599
+bundleId: 10274
+url: https://dash-connect-prd.azure.defra.cloud/content/b21438f5-3447-4609-9630-8bbc92d79fba/
+version: 1
+asMultiple: FALSE
+asStatic: FALSE
