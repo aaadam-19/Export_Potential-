@@ -109,6 +109,52 @@ African_Continental_Free_Trade_Area <- c(
   "Uganda", "Zambia", "Zimbabwe"
 )
 
+################## Countries and Blocs ######################
+
+trade_blocs <- list(
+  "EU" = eu_countries,
+  "CPTPP" = CPTPP_countries,
+  "GCC" = GCC_countries,
+  "MERCOSUR" = MERCOSUR_countries,
+  "ASEAN" = ASEAN_countries,
+  "EFTA" = EFTA_countries,
+  "USMCA" = USMCA_countries,
+  "RCEP" = RCEP_countries,
+  "AfCFTA" = African_Continental_Free_Trade_Area
+)
+
+# Countries available in your dataset
+countries <- Combined_Exports %>%
+  filter(!is.na(Market)) %>%
+  distinct(Market) %>%
+  pull(Market) %>%
+  sort()
+
+# Combine countries and blocs into one dropdown
+market_choices <- c(
+  "Countries" = list(countries),
+  "Trading Blocs" = list(names(trade_blocs))
+)
+
+# Map display labels to actual dataset columns
+product_fields <- c(
+  "HS2" = "HS2",
+  "HS4" = "HS4",
+  "HS6" = "HS6",
+  "Sub-sector" = "Sub-sector"
+)
+
+measure_fields <- c(
+  "Actual exports" = "Actual_exports",
+  "Export potential" = "Export_potential",
+  "Static Export potential" = "Static_export_potential",
+  "Dynamic export potential" = "Dynamic_export_potential"
+  )
+
+# These two are calculated, not read directly from a column:
+# Utilisation = Actual exports / Export potential
+# Market share = Market export potential / global export potential
+
 ############ Map Data  ##############
 
 Map_data <- Combined_Exports %>%
@@ -478,50 +524,7 @@ ui <- fluidPage(
        p(class = "section-description",
          "Select a HS2, HS4 or HS6 code "),
        
-       fluidRow(
-         
-         column(
-           3,
-           sliderInput(
-             "product_year",
-             "Year",
-             min = min(Combined_Exports$Year),
-             max = max(Combined_Exports$Year),
-             value = max(Combined_Exports$Year),
-             step = 1,
-             sep = ""
-           )
-         ),
-         
-         column(
-           3,
-           selectInput(
-             "product_level",
-             "Product Classification",
-             choices = c("HS2", "HS4", "HS6"),
-             selected = "HS2"
-           )
-         ),
-         
-         column(
-           3,
-           uiOutput("product_code_ui")
-         ),
-         
-         column(
-           3,
-           radioButtons(
-             inputId = "product_currency",
-             label = "Select Currency:",
-             choices = c(
-               "USD ($)" = "USD",
-               "GBP (£)" = "GBP"
-             ),
-             selected = "USD",
-             inline = TRUE
-           )
-         )
-       ),
+       ################## Product Pivot Explorer UI ######################
        
        fluidRow(
          
@@ -529,54 +532,130 @@ ui <- fluidPage(
            3,
            
            selectInput(
+             "product_year",
+             "Year",
+             choices = sort(unique(Combined_Exports$Year)),
+             selected = max(Combined_Exports$Year)
+           ),
+           
+           radioButtons(
+             "product_currency",
+             "Currency",
+             choices = c("USD", "GBP"),
+             selected = "USD",
+             inline = TRUE
+           ),
+           
+           selectInput(
+             "product_level",
+             "Product Classification",
+             choices = product_fields
+           ),
+           
+           uiOutput("product_code_ui"),
+           
+           selectizeInput(
+             "selected_markets",
+             "Countries and Blocs",
+             choices = market_choices,
+             selected = NULL,
+             multiple = TRUE,
+             options = list(
+               placeholder = "Select countries or trading blocs"
+             )
+           ),
+
+           selectInput(
+             "pivot_measure",
+             "Measure",
+             choices = c(
+               measure_fields,
+               "Utilisation (%)" = "utilisation",
+               "Market share of global potential (%)" = "market_share"
+             ),
+             selected = "Export_potential"
+           ),
+           
+           selectInput(
              "pivot_rows",
-             "Group Rows By",
-             choices = c("Market", "HS2", "HS4", "HS6", "Year"),
-             selected = "Market",
-             multiple = TRUE
+             "Pivot Rows",
+             choices = c(
+               product_fields,
+               "Country" = "Market",
+               "Countries and Blocs" = "Market_Group"
+             ),
+             selected = "HS2"
            ),
            
            selectInput(
              "pivot_columns",
-             "Pivot Columns By",
-             choices = c("None", "Market", "HS2", "HS4", "HS6", "Year"),
-             selected = "None"
-           ),
-           
-           selectInput(
-             "pivot_measure",
-             "Value",
+             "Pivot Columns",
              choices = c(
-               "Export Potential" = "Export_potential"
-             )
+               "None" = "None",
+               product_fields,
+               "Country" = "Market",
+               "Countries and Blocs" = "Market_Group"
+             ),
+             selected = "Market_Group"
            ),
            
            selectInput(
              "pivot_calculation",
-             "Calculation",
+             "Aggregation",
              choices = c(
                "Sum" = "sum",
                "Average" = "mean"
+             ),
+             selected = "sum"
+           ),
+           
+           selectInput(
+             "pivot_chart_type",
+             "Chart Type",
+             choices = c(
+               "Bar chart" = "bar",
+               "Grouped bar chart" = "grouped",
+               "Scatter plot" = "scatter"
              )
+           ),
+           
+           checkboxInput(
+             "pivot_group_products",
+             "Combine selected products into one group",
+             value = FALSE
            ),
            
            downloadButton(
              "download_pivot",
-             "Download CSV"
+             "Download Data (CSV)"
+           ),
+           
+           br(), br(),
+           
+           downloadButton(
+             "download_pivot_chart",
+             "Download Chart (PNG)"
            )
          ),
          
          column(
            9,
            
-           DTOutput("product_pivot_table")
-           
+           tabsetPanel(
+             tabPanel(
+               "Pivot Table",
+               DTOutput("product_pivot_table")
+             ),
+             
+             tabPanel(
+               "Chart",
+               plotlyOutput(
+                 "product_pivot_chart",
+                 height = "550px"
+               )
+             )
+           )
          )
-         
-       ),
-       downloadButton(
-         "download_product_country",
-         "Download CSV"
        )
 
        
@@ -892,50 +971,202 @@ server <- function(input, output, session) {
     }
     
   )
-  ################## Product Code Search ######################
+
+  ################## Product Code Search SERVER ######################
   
+  # Helper: safely calculate ratios
+  safe_divide <- function(numerator, denominator) {
+    ifelse(
+      is.na(denominator) | denominator == 0,
+      NA_real_,
+      numerator / denominator
+    )
+  }
+  
+  
+  # Helper: convert USD to GBP
+  convert_currency <- function(value, year, currency) {
+    
+    if (currency == "USD") {
+      return(value)
+    }
+    
+    dplyr::case_when(
+      year == 2024 ~ value / USD_2024,
+      year == 2025 ~ value / USD_2025,
+      TRUE ~ NA_real_
+    )
+  }
+  
+  
+  # 1. Product code selection
   output$product_code_ui <- renderUI({
+    
+    req(input$product_level)
     
     codes <- Combined_Exports %>%
       filter(!is.na(.data[[input$product_level]])) %>%
       pull(.data[[input$product_level]]) %>%
+      as.character() %>%
       unique() %>%
       sort()
     
-    selectInput(
+    selectizeInput(
       "product_code",
-      "Product Code",
+      "Select Product Codes",
       choices = codes,
-      selected = codes[1]
+      selected = character(0),
+      multiple = TRUE,
+      options = list(
+        placeholder = "All products",
+        plugins = list("remove_button")
+      )
     )
     
   })
   
-  pivot_data <- reactive({
+  
+  # 2. Base data: filter by year and product
+  # Keep an identifier so overlapping blocs cannot cause
+  # accidental double-counting.
+  pivot_base <- reactive({
     
-    req(input$pivot_rows)
-    req(input$product_year)
-    req(input$product_currency)
+    req(
+      input$product_year,
+      input$product_level
+    )
     
     data <- Combined_Exports %>%
-      
-      filter(
-        Year == input$product_year
-      ) %>%
-      
+      filter(Year == input$product_year) %>%
       mutate(
-        Value = case_when(
-          input$product_currency == "GBP" & Year == 2024 ~
-            Export_potential / USD_2024,
-          
-          input$product_currency == "GBP" & Year == 2025 ~
-            Export_potential / USD_2025,
-          
-          TRUE ~ Export_potential
-        )
+        .pivot_row_id = row_number()
       )
     
-    # Determine grouping variables
+    if (length(input$product_code) > 0) {
+      
+      data <- data %>%
+        filter(
+          as.character(.data[[input$product_level]]) %in%
+            input$product_code
+        )
+      
+    }
+    
+    data
+    
+  })
+  
+  
+  # 3. Global totals
+  # Calculated before market filtering and bloc expansion.
+  pivot_global <- reactive({
+    
+    data <- pivot_base()
+    
+    data
+    
+  })
+  
+  
+  # 4. Filter countries and create comparison groups
+  pivot_filtered <- reactive({
+    
+    req(input$product_currency)
+    
+    data <- pivot_base()
+    
+    # Expand each selected country or bloc into a comparison group
+    if (length(input$selected_markets) > 0) {
+      
+      market_groups <- lapply(
+        input$selected_markets,
+        function(selection) {
+          
+          member_countries <- if (
+            selection %in% names(trade_blocs)
+          ) {
+            trade_blocs[[selection]]
+          } else {
+            selection
+          }
+          
+          data %>%
+            filter(Market %in% member_countries) %>%
+            mutate(
+              Market_Group = selection
+            )
+          
+        }
+      )
+      
+      data <- bind_rows(market_groups)
+      
+    } else {
+      
+      # No selection means all countries individually
+      data <- data %>%
+        mutate(
+          Market_Group = as.character(Market)
+        )
+      
+    }
+    
+    # Convert all monetary measures
+    for (column in unname(measure_fields)) {
+      
+      data[[column]] <- convert_currency(
+        data[[column]],
+        data$Year,
+        input$product_currency
+      )
+      
+    }
+    
+    data
+    
+  })
+  
+  
+  # 5. Prepare monetary measures
+  pivot_measures <- reactive({
+    
+    req(input$pivot_measure)
+    
+    data <- pivot_filtered()
+    
+    if (input$pivot_measure %in% unname(measure_fields)) {
+      
+      data <- data %>%
+        mutate(
+          Pivot_Value = .data[[input$pivot_measure]]
+        )
+      
+    } else {
+      
+      data <- data %>%
+        mutate(
+          Pivot_Value = Export_potential
+        )
+      
+    }
+    
+    data
+    
+  })
+  
+  
+  # 6. Aggregate pivot data
+  pivot_aggregated <- reactive({
+    
+    req(
+      input$pivot_rows,
+      input$pivot_columns,
+      input$pivot_measure,
+      input$pivot_calculation
+    )
+    
+    data <- pivot_measures()
+    
     rows <- input$pivot_rows
     
     columns <- if (input$pivot_columns == "None") {
@@ -946,65 +1177,383 @@ server <- function(input, output, session) {
     
     groups <- unique(c(rows, columns))
     
-    # Aggregate
-    if (input$pivot_calculation == "sum") {
+    # Combine selected product codes into one group
+    if (
+      isTRUE(input$pivot_group_products) &&
+      length(input$product_code) > 0
+    ) {
       
       data <- data %>%
-        group_by(across(all_of(groups))) %>%
-        summarise(
-          Export_Potential = sum(Value, na.rm = TRUE),
-          .groups = "drop"
+        mutate(
+          Product_Group = "Selected Products"
         )
       
-    } else {
-      
-      data <- data %>%
-        group_by(across(all_of(groups))) %>%
-        summarise(
-          Export_Potential = mean(Value, na.rm = TRUE),
-          .groups = "drop"
-        )
+      groups[groups == input$product_level] <- "Product_Group"
+      groups <- unique(groups)
       
     }
     
-    # Pivot into columns if selected
-    if (length(columns) > 0) {
+    # Remove duplicated underlying observations when
+    # Market_Group is not being used for comparison.
+    if (!"Market_Group" %in% groups) {
+      
+      data <- data %>%
+        distinct(.pivot_row_id, .keep_all = TRUE)
+      
+    }
+    
+    # Monetary measures
+    if (input$pivot_measure %in% unname(measure_fields)) {
+      
+      if (input$pivot_calculation == "sum") {
+        
+        result <- data %>%
+          group_by(across(all_of(groups))) %>%
+          summarise(
+            Value = sum(Pivot_Value, na.rm = TRUE),
+            .groups = "drop"
+          )
+        
+      } else {
+        
+        result <- data %>%
+          group_by(across(all_of(groups))) %>%
+          summarise(
+            Value = mean(Pivot_Value, na.rm = TRUE),
+            .groups = "drop"
+          )
+        
+      }
+      
+    } else if (input$pivot_measure == "utilisation") {
+      
+      # Calculate ratio of aggregated totals
+      result <- data %>%
+        group_by(across(all_of(groups))) %>%
+        summarise(
+          Actual_Total = sum(
+            Actual_exports,
+            na.rm = TRUE
+          ),
+          Potential_Total = sum(
+            Export_potential,
+            na.rm = TRUE
+          ),
+          .groups = "drop"
+        ) %>%
+        mutate(
+          Value = 100 * safe_divide(
+            Actual_Total,
+            Potential_Total
+          )
+        ) %>%
+        select(all_of(groups), Value)
+      
+    } else if (input$pivot_measure == "market_share") {
+      
+      # Global denominator is calculated before selecting markets.
+      global_data <- pivot_global()
+      
+      # Identify product dimensions used in the pivot
+      product_groups <- intersect(
+        groups,
+        unname(product_fields)
+      )
+      
+      if (
+        isTRUE(input$pivot_group_products) &&
+        "Product_Group" %in% groups
+      ) {
+        
+        global_data <- global_data %>%
+          mutate(
+            Product_Group = "Selected Products"
+          )
+        
+        product_groups <- unique(
+          c(product_groups, "Product_Group")
+        )
+        
+      }
+      
+      # Calculate global potential by product grouping
+      if (length(product_groups) > 0) {
+        
+        global_totals <- global_data %>%
+          group_by(across(all_of(product_groups))) %>%
+          summarise(
+            Global_Total = sum(
+              Export_potential,
+              na.rm = TRUE
+            ),
+            .groups = "drop"
+          )
+        
+        result <- data %>%
+          group_by(across(all_of(groups))) %>%
+          summarise(
+            Market_Total = sum(
+              Export_potential,
+              na.rm = TRUE
+            ),
+            .groups = "drop"
+          ) %>%
+          left_join(
+            global_totals,
+            by = product_groups
+          ) %>%
+          mutate(
+            Value = 100 * safe_divide(
+              Market_Total,
+              Global_Total
+            )
+          ) %>%
+          select(all_of(groups), Value)
+        
+      } else {
+        
+        global_total <- sum(
+          global_data$Export_potential,
+          na.rm = TRUE
+        )
+        
+        result <- data %>%
+          group_by(across(all_of(groups))) %>%
+          summarise(
+            Market_Total = sum(
+              Export_potential,
+              na.rm = TRUE
+            ),
+            .groups = "drop"
+          ) %>%
+          mutate(
+            Value = 100 * safe_divide(
+              Market_Total,
+              global_total
+            )
+          ) %>%
+          select(all_of(groups), Value)
+        
+      }
+      
+    }
+    
+    result
+    
+  })
+  
+  
+  # 7. Create pivot table
+  pivot_data <- reactive({
+    
+    req(input$pivot_columns)
+    
+    data <- pivot_aggregated()
+    
+    column_name <- input$pivot_columns
+    
+    if (
+      isTRUE(input$pivot_group_products) &&
+      length(input$product_code) > 0 &&
+      column_name == input$product_level
+    ) {
+      column_name <- "Product_Group"
+    }
+    
+    if (column_name != "None") {
       
       data <- data %>%
         pivot_wider(
-          names_from = all_of(columns),
-          values_from = Export_Potential,
+          names_from = all_of(column_name),
+          values_from = Value,
           values_fill = 0
         )
       
     }
     
-    data
+    data %>%
+      select(-any_of(".pivot_row_id"))
     
   })
   
+  
+  # 8. Render pivot table
   output$product_pivot_table <- renderDT({
     
-    datatable(
-      pivot_data(),
-      
+    data <- pivot_data()
+    
+    numeric_columns <- names(data)[
+      vapply(data, is.numeric, logical(1))
+    ]
+    
+    table <- datatable(
+      data,
       extensions = "Buttons",
-      
       options = list(
         pageLength = 15,
         scrollX = TRUE,
         dom = "Bfrtip",
         buttons = c("copy", "csv", "excel")
       ),
-      
       rownames = FALSE,
-      
       filter = "top"
-      
     )
+    
+    if (length(numeric_columns) > 0) {
+      
+      table <- table %>%
+        formatRound(
+          columns = numeric_columns,
+          digits = 2
+        )
+      
+    }
+    
+    table
     
   })
   
+  ################## Pivot Chart ######################
+  
+  # 9. Prepare chart data
+  pivot_chart_data <- reactive({
+    
+    data <- pivot_aggregated()
+    
+    req(nrow(data) > 0)
+    
+    # Identify grouping columns
+    grouping_columns <- setdiff(
+      names(data),
+      "Value"
+    )
+    
+    req(length(grouping_columns) > 0)
+    
+    # Combine grouping columns into readable labels
+    data <- data %>%
+      mutate(
+        Chart_Label = apply(
+          select(., all_of(grouping_columns)),
+          1,
+          paste,
+          collapse = " | "
+        )
+      ) %>%
+      arrange(desc(Value))
+    
+    data
+    
+  })
+  
+  
+  # 10. Generate chart
+  pivot_chart <- reactive({
+    
+    plot_data <- pivot_chart_data()
+    
+    currency_symbol <- if (
+      input$product_currency == "GBP"
+    ) "£" else "$"
+    
+    # Identify percentage measures
+    percentage_measure <- input$pivot_measure %in% c(
+      "utilisation",
+      "market_share"
+    )
+    
+    # Axis title
+    x_title <- if (percentage_measure) {
+      
+      "Percentage (%)"
+      
+    } else {
+      
+      paste0(
+        input$pivot_measure,
+        " (",
+        currency_symbol,
+        "m)"
+      )
+      
+    }
+    
+    # Hover formatting
+    hover_text <- if (percentage_measure) {
+      
+      paste0(
+        "<b>%{y}</b><br>",
+        "Value: %{x:,.1f}%",
+        "<extra></extra>"
+      )
+      
+    } else {
+      
+      paste0(
+        "<b>%{y}</b><br>",
+        "Value: ",
+        currency_symbol,
+        "%{x:,.0f}m",
+        "<extra></extra>"
+      )
+      
+    }
+    
+    plot_ly(
+      data = plot_data,
+      x = ~Value,
+      y = ~reorder(Chart_Label, Value),
+      type = "bar",
+      orientation = "h",
+      color = ~Chart_Label,
+      colors = group_colors,
+      hovertemplate = hover_text
+    ) %>%
+      layout(
+        title = list(
+          text = paste0(
+            input$pivot_measure,
+            " by ",
+            input$pivot_rows
+          )
+        ),
+        
+        xaxis = list(
+          title = x_title,
+          separatethousands = TRUE,
+          showgrid = TRUE,
+          gridcolor = "#EEEEEE",
+          zeroline = FALSE
+        ),
+        
+        yaxis = list(
+          title = "",
+          automargin = TRUE
+        ),
+        
+        showlegend = FALSE,
+        
+        margin = list(
+          l = 150,
+          r = 20,
+          t = 60,
+          b = 60
+        ),
+        
+        plot_bgcolor = "white",
+        paper_bgcolor = "white"
+      )
+    
+  })
+  
+  
+  output$product_pivot_chart <- renderPlotly({
+    
+    pivot_chart()
+    
+  })
+
+  # 11. Download pivot data
   output$download_pivot <- downloadHandler(
     
     filename = function() {
@@ -1030,6 +1579,35 @@ server <- function(input, output, session) {
     }
     
   )
+  
+  
+  # 12. Download chart
+  output$download_pivot_chart <- downloadHandler(
+    
+    filename = function() {
+      
+      paste0(
+        "export_potential_chart_",
+        input$product_year,
+        ".png"
+      )
+      
+    },
+    
+    content = function(file) {
+      
+      plotly::save_image(
+        pivot_chart(),
+        file = file,
+        width = 1200,
+        height = 700
+      )
+      
+    }
+    
+  )
+  
+  ################## END Product Code Search ######################
   
   ############### Ratios ##################
   
